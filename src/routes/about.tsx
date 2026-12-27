@@ -1,5 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { Title } from '@/components/ui/title'
+
 export const Route = createFileRoute('/about')({
-  component: () => <h1 className="mt-8 text-4xl font-bold">about</h1>,
+  component: () => <Title>about</Title>,
 })

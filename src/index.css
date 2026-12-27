@@ -1,1 +1,7 @@
 @import 'tailwindcss';
+/* The studio at #/prisma: HeroUI's components, and er-kit's views, which carry their own classes. */
+@import '@heroui/react/styles';
+@import 'er-chart-react/tailwind.css';
+@import 'er-data-react/tailwind.css';
+@import 'er-sql-react/tailwind.css';
+@import 'er-studio-react/tailwind.css';

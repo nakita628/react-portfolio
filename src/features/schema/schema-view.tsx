@@ -1,0 +1,69 @@
+import { Button } from '@heroui/react'
+import { SchemaErrorStatus, SplitPane } from 'er-studio-react'
+import type { FileDiagnostic } from 'er-studio-react'
+import type { ReactNode } from 'react'
+import { LuDatabase, LuWandSparkles } from 'react-icons/lu'
+
+import { AlertBanner } from '@/components/ui/alert-banner'
+import { Page } from '@/components/ui/page'
+import { PageHeader } from '@/components/ui/page-header'
+import { PendingSql } from '@/components/ui/pending-sql'
+import { useStudio } from '@/hooks/use-studio'
+import type { Problem } from '@/lib/prisma'
+
+import { SchemaEditor } from './schema-editor'
+
+/** The problems as a language server places them, by line and character, which the error chip counts. */
+function diagnosticsOf(text: string, problems: readonly Problem[]): FileDiagnostic[] {
+  const position = (offset: number) => {
+    const before = text.slice(0, offset)
+    return {
+      line: before.split('\n').length - 1,
+      character: offset - before.lastIndexOf('\n') - 1,
+    }
+  }
+  return problems.map(({ from, to, message, severity }) => ({
+    path: 'schema.prisma',
+    range: { start: position(from), end: position(to) },
+    message,
+    severity,
+  }))
+}
+
+/**
+ * The schema as text beside the diagram it draws, and the way to bring the database up to it.
+ * The diagram is another feature's, so the page hands it in.
+ */
+export function SchemaView({ diagram }: { readonly diagram: ReactNode }) {
+  const { text, error, problems, provider, pending, blocked, edit, format, apply } = useStudio()
+  return (
+    <Page>
+      <PageHeader title="Prisma schema">
+        <span className="hidden shrink-0 text-(--erk-muted) sm:inline">
+          {text.split('\n').length} lines{provider === null ? '' : ` · ${provider}`}
+        </span>
+        <span className="ml-auto flex min-w-0 items-center gap-3">
+          <SchemaErrorStatus error={error} diagnostics={diagnosticsOf(text, problems)} />
+          <Button variant="ghost" onPress={format}>
+            <LuWandSparkles size={15} />
+            Format
+          </Button>
+          <Button variant="primary" isDisabled={pending === null} onPress={() => void apply()}>
+            <LuDatabase size={15} />
+            Apply to database
+          </Button>
+        </span>
+      </PageHeader>
+      {blocked === null ? null : <AlertBanner>{blocked}</AlertBanner>}
+      {pending === null ? null : <PendingSql sql={pending} />}
+      <SplitPane
+        direction="row"
+        storageKey="react-portfolio:studio:schema-split"
+        defaultRatio={0.45}
+        label="Resize the diagram"
+        first={<SchemaEditor value={text} problems={problems} onChange={edit} />}
+        second={diagram}
+      />
+    </Page>
+  )
+}
