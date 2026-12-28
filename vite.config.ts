@@ -2,8 +2,12 @@ import { globSync, readFileSync } from 'node:fs'
 
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { typespecBundlePlugin } from '@typespec/bundler/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite-plus'
+
+// oxlint-disable-next-line no-restricted-imports -- this file is outside src, where no alias reaches
+import { LIBRARIES } from './src/lib/typespec'
 
 // How src is laid out, and what lint holds each part to:
 //
@@ -201,7 +205,7 @@ const outsideWorld = [
     'Only hooks/ and lib/ touch what is outside the function. Ask for it through a use*** from hooks/.',
 }))
 
-// Where the type declarations are of each library that schema-truth writes for, in node_modules.
+// Where the type declarations are of each library that code is generated for, in node_modules.
 const declarations: Readonly<Record<string, string>> = {
   zod: 'zod/{package.json,index.d.cts,v4/{classic,core}/*.d.cts}',
   valibot: 'valibot/{package.json,dist/index.d.mts}',
@@ -210,6 +214,7 @@ const declarations: Readonly<Record<string, string>> = {
   arktype: '{arktype,arkregex,@ark/*}/{package.json,out/**/*.d.ts}',
   ajv: '{ajv,ajv-formats,fast-uri}/{package.json,{dist,types}/**/*.d.ts}',
   yup: '{yup,type-fest}/{package.json,**/*.d.ts}',
+  hono: '{hono/{package.json,dist/types/{,client/,request/,utils/}*.d.ts},{@hono/zod-openapi,@asteasolutions/zod-to-openapi,openapi3-ts}/{package.json,dist/**/*.d.{ts,mts}}}',
 }
 
 /**
@@ -239,9 +244,35 @@ export default defineConfig({
   resolve: {
     // `@/…` is `src/…`. The alias is read from the `paths` of tsconfig.json, so it is written once.
     tsconfigPaths: true,
-    // Monaco has its TypeScript worker bundled from source, which takes a build a quarter more memory.
-    // The site serves the built one (see src/lib/monaco.ts), so what stands here is never started.
-    alias: { 'ts.worker.js': 'monaco-editor/editor/editor.worker.js' },
+    alias: [
+      // Monaco has its TypeScript worker bundled from source, which takes a build a quarter more memory.
+      // The site serves the built one (see src/lib/monaco.ts), so what stands here is never started.
+      { find: 'ts.worker.js', replacement: 'monaco-editor/editor/editor.worker.js' },
+      // @typespec/playground asks for all of Monaco, with every language it knows. This is the part
+      // src/lib/monaco.ts builds on, so TypeSpec is registered with the editors the site draws.
+      { find: /^monaco-editor$/u, replacement: 'monaco-editor/editor/editor.api.js' },
+      // Scalar built for the browser, which brings its styles with it. Its sources are 5,000 modules,
+      // as many as all the rest of the site.
+      {
+        find: /^@scalar\/api-reference$/u,
+        replacement: `${import.meta.dirname}/node_modules/@scalar/api-reference/dist/browser/standalone.esm.js`,
+      },
+    ],
+  },
+  optimizeDeps: {
+    // What src/lib/mock-worker.ts imports. `vp dev` does not look into a worker before it runs, and
+    // would then bundle every dependency anew and load the page again.
+    include: [
+      '@faker-js/faker/locale/en',
+      '@faker-js/faker/locale/ja',
+      '@hono/zod-openapi',
+      'hono/cookie',
+      'hono/http-exception',
+    ],
+  },
+  build: {
+    // The compiler is what the page's import map says it is, for TypeSpec's libraries to share.
+    rolldownOptions: { external: ['@typespec/compiler'] },
   },
   // tanstackRouter generates src/routeTree.gen.ts from src/routes and must come before react().
   plugins: [
@@ -249,6 +280,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     types,
+    // Bundles the compiler and its libraries for the browser, and writes the import map to them.
+    typespecBundlePlugin({ folderName: 'typespec', libraries: LIBRARIES }),
   ],
   lint: {
     // Setting `plugins` replaces oxlint's default list, so the defaults are restated before react.

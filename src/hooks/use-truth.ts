@@ -2,12 +2,14 @@ import { useDebounced } from 'er-studio-react'
 import { useEffect, useState } from 'react'
 import type { JSONSchema } from 'schema-truth'
 
+import { FORMATS, rewrite } from '@/lib/document'
+import type { Format } from '@/lib/document'
 import type { Problem } from '@/lib/prisma'
 import { SAMPLE_DOCUMENT, SAMPLE_VALUE } from '@/lib/sample'
 import { tryOn } from '@/lib/trial'
 import type { Trial } from '@/lib/trial'
-import { FORMATS, generate, LIBRARIES, PARTIAL, read, rewrite } from '@/lib/truth'
-import type { Format, Generated, Library } from '@/lib/truth'
+import { generate, LIBRARIES, PARTIAL, read } from '@/lib/truth'
+import type { Generated, Library } from '@/lib/truth'
 import { loadTypes } from '@/lib/types'
 
 const SETTLE_MS = 250

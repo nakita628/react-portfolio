@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 export function SiteFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="flex h-dvh flex-col">
-      <nav className="flex gap-4 px-8 py-4">
+      <nav className="flex flex-wrap gap-x-4 px-4 py-4 sm:px-8">
         <Link className="underline" to="/">
           hello
         </Link>
@@ -17,6 +17,9 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         </Link>
         <Link className="underline" to="/schema">
           schema
+        </Link>
+        <Link className="underline" to="/hono-takibi">
+          hono-takibi
         </Link>
       </nav>
       <main className="min-h-0 flex-1">{children}</main>

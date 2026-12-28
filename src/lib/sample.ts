@@ -88,3 +88,52 @@ export const SAMPLE_VALUE = `{
   "address": { "city": "Hakodate" }
 }
 `
+
+/** The API the hono-takibi page opens on, in TypeSpec and in OpenAPI. */
+export const SAMPLE_TYPESPEC = `import "@typespec/http";
+
+using Http;
+
+@service(#{ title: "Hono Takibi API" })
+namespace HonoTakibi;
+
+@example(#{ message: "Hono Takibi🔥" })
+model Message {
+  message: string;
+}
+
+@summary("Welcome")
+@doc("Returns a welcome message from Hono Takibi.")
+@returnsDoc("OK")
+@get op welcome(): Message;
+`
+
+export const SAMPLE_OPENAPI = `openapi: 3.0.0
+info:
+  title: Hono Takibi API
+  version: 0.0.0
+paths:
+  /:
+    get:
+      operationId: welcome
+      summary: Welcome
+      description: Returns a welcome message from Hono Takibi.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+components:
+  schemas:
+    Message:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+      example:
+        message: Hono Takibi🔥
+`

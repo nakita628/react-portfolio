@@ -5,3 +5,15 @@
 @import 'er-data-react/tailwind.css';
 @import 'er-sql-react/tailwind.css';
 @import 'er-studio-react/tailwind.css';
+
+/* Scalar, at #/hono-takibi. Its badges go by the name of HeroUI's, and are not to take on their size. */
+.scalar-app .badge {
+  min-width: 0;
+  min-height: 0;
+  font-weight: inherit;
+}
+
+/* It has links to places in a document copied, as hashes, and here a hash is a page of the site. */
+.scalar-app button:is(.anchor-copy-button, .copy-link-trailing) {
+  display: none;
+}

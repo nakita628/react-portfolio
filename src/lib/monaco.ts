@@ -1,3 +1,5 @@
+// The colours a language server gives a text, which `register.all` leaves out.
+import 'monaco-editor/editor/contrib/semanticTokens/browser/documentSemanticTokens.js'
 import 'monaco-editor/features/register.all.js'
 import 'monaco-editor/languages/definitions/typescript/register.js'
 import 'monaco-editor/languages/definitions/yaml/register.js'
@@ -90,6 +92,9 @@ for (const theme of ['light', 'dark'] as const) {
       rule('type', colours.tokDefinition),
       rule('string.key.json', colours.tokDefinition),
       rule('annotation', colours.accentText),
+      // A decorator and an operation, as TypeSpec's language server names them.
+      rule('macro', colours.accentText),
+      rule('function', colours.tokDefinition),
       { ...rule('comment', colours.muted), fontStyle: 'italic' },
     ],
     colors: {

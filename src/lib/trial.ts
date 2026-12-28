@@ -3,7 +3,7 @@ import type { Schema } from 'effect'
 import { transform } from 'sucrase'
 import type { TSchema } from 'typebox'
 
-import { messageOf } from './truth'
+import { messageOf } from './document'
 import type { Library } from './truth'
 
 /** What a generated schema says of a value: what it reads it as, what is wrong with it, or why it cannot say. */

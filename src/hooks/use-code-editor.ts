@@ -22,6 +22,8 @@ const OPTIONS = {
   overviewRulerLanes: 0,
   stickyScroll: { enabled: false },
   fixedOverflowWidgets: true,
+  // TypeSpec is coloured by its language server alone.
+  'semanticHighlighting.enabled': true,
 }
 
 /**
@@ -40,7 +42,7 @@ export function useCodeEditor({
   /** What tells the text from those of the page's other editors. */
   readonly path: string
   readonly label: string
-  readonly language: 'json' | 'prisma' | 'typescript' | 'yaml'
+  readonly language: 'json' | 'prisma' | 'typescript' | 'typespec' | 'yaml'
   readonly text: string
   readonly theme: Theme
   readonly problems?: readonly Problem[]

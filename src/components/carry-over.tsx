@@ -3,6 +3,7 @@ import type { DataField } from 'er-data-react'
 import { CODE } from 'er-studio-react'
 import { LuArrowRight, LuLightbulb, LuRows3, LuTriangleAlert } from 'react-icons/lu'
 
+import { FIELD } from '@/components/ui/field'
 import { Peek } from '@/components/ui/peek'
 import { Prose } from '@/components/ui/prose'
 import type { Answer, Way } from '@/lib/carry'
@@ -60,8 +61,7 @@ const WIDE = 4
 /** The ways that take something more: a value, a column, an expression, a table. */
 const TAKING: ReadonlySet<Way> = new Set(['value', 'column', 'expression', 'table'])
 
-const BOX =
-  'w-full min-w-0 rounded-md border border-(--erk-line-strong) bg-(--erk-surface) px-2 py-1 text-[13px] text-(--erk-ink) outline-none focus:border-(--erk-accent) focus:ring-2 focus:ring-(--erk-accent-soft)'
+const BOX = `w-full ${FIELD}`
 
 /** One question about the rows of a table, the ways to answer it, and what the way chosen takes. */
 function Asking({
