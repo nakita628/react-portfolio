@@ -2,7 +2,12 @@ import { Link } from '@tanstack/react-router'
 import type { LinkRenderer } from 'er-studio-react'
 
 /** The pages er-studio-react's parts link to by id, and the route each one is. */
-const PAGES = { schema: '/prisma', sql: '/prisma/sql', docs: '/prisma/docs' } as const
+const PAGES = {
+  schema: '/prisma',
+  migrate: '/prisma/migrate',
+  sql: '/prisma/sql',
+  docs: '/prisma/docs',
+} as const
 
 /** The link er-studio-react's parts draw, as a route of this studio. */
 export const studioLink: LinkRenderer = ({ target, children, ...rest }) => {

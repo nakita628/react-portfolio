@@ -19,6 +19,31 @@ function bytesOf(hex: string) {
   return Uint8Array.from(hex.match(/../gu) ?? [], (pair) => Number.parseInt(pair, 16))
 }
 
+/** A statement as SQLite is handed it: its text, and the values for where it holds a `?`. */
+export type Bound = { readonly sql: string; readonly values: readonly SqlValue[] }
+
+/** A value as a statement typed by hand writes it: text in quotes, bytes as `X'…'`, no value as NULL. */
+export function literalOf(value: SqlValue) {
+  if (value === null) return 'NULL'
+  if (typeof value === 'string') return `'${value.replaceAll("'", "''")}'`
+  if (value instanceof Uint8Array) return `X'${hexOf(value)}'`
+  // SQLite keeps what is not a number as NULL, and writes the infinite as a number too large to hold.
+  if (Number.isNaN(value)) return 'NULL'
+  return Number.isFinite(value) ? String(value) : value > 0 ? '9e999' : '-9e999'
+}
+
+/**
+ * A statement as it would be typed by hand, which is how the studio shows what it ran: each `?`
+ * gives way to its value. A `?` within a name is part of the name.
+ */
+export function typed({ sql, values }: Bound) {
+  const left = [...values]
+  const filled = sql.replaceAll(/"(?:[^"]|"")*"|\?/gu, (found) =>
+    found === '?' ? literalOf(left.shift() ?? null) : found,
+  )
+  return `${filled};`
+}
+
 /** A value as SQLite hands it over, as a cell: bytes as hex, a Boolean column's 0 / 1 as false / true. */
 function cellOf(value: SqlValue, field?: Field): CellValue {
   if (value instanceof Uint8Array) return hexOf(value)
@@ -69,24 +94,48 @@ function matching(model: Model, key: DataRow) {
   return { where: fields.map((field) => `${columnOf(field)} IS ?`).join(' AND '), values }
 }
 
-/** One page of a model's rows, keyed by field name, and how many rows the search finds in all. */
+/**
+ * Refuses to read a column the table does not have, which is how a schema ahead of its database
+ * shows. SQLite itself would not: a name in double quotes that is no column it takes for a text,
+ * and hands the name back as the value of every row.
+ */
+function expectColumns(database: Database, model: Model, fields: readonly Field[]) {
+  const columns = database
+    .query('SELECT name FROM pragma_table_info(?)', [model.dbName ?? model.name])
+    .rows.map(([name]) => String(name).toLowerCase())
+  const missing = fields.find(
+    (field) => !columns.includes((field.dbName ?? field.name).toLowerCase()),
+  )
+  // A table that is not there has no columns at all: reading it says so itself.
+  if (columns.length > 0 && missing !== undefined) {
+    throw new Error(`no such column: ${missing.dbName ?? missing.name}`)
+  }
+}
+
+/**
+ * One page of a model's rows, keyed by field name, how many rows the search finds in all, and the
+ * statement that read the page.
+ */
 export function readRows(
   database: Database,
   model: Model,
   page: { readonly skip: number; readonly take: number; readonly search: string },
 ) {
   const fields = columnsOf(model)
+  expectColumns(database, model, fields)
   const searched = page.search !== ''
   const where = searched
     ? ` WHERE ${fields.map((field) => `instr(lower(CAST(${columnOf(field)} AS TEXT)), lower(?))`).join(' OR ')}`
     : ''
   const terms = searched ? fields.map(() => page.search) : []
   const from = `FROM ${tableOf(model)}${where}`
-  const { rows } = database.query(
-    `SELECT ${fields.map(columnOf).join(', ')} ${from} ORDER BY rowid LIMIT ? OFFSET ?`,
-    [...terms, page.take, page.skip],
-  )
+  const read: Bound = {
+    sql: `SELECT ${fields.map(columnOf).join(', ')} ${from} ORDER BY rowid LIMIT ? OFFSET ?`,
+    values: [...terms, page.take, page.skip],
+  }
+  const { rows } = database.query(read.sql, [...read.values])
   return {
+    sql: typed(read),
     total: Number(database.query(`SELECT count(*) ${from}`, terms).rows[0]?.[0]),
     rows: rows.map((row): DataRow =>
       Object.fromEntries(
@@ -96,25 +145,40 @@ export function readRows(
   }
 }
 
-export function insertRow(database: Database, model: Model, row: DataRow) {
+/** The INSERT that adds a row. */
+export function insertOf(model: Model, row: DataRow): Bound {
   const { columns, expressions, values } = written(model, row, true)
   const given = `(${columns.join(', ')}) VALUES (${expressions.join(', ')})`
-  database.query(
-    `INSERT INTO ${tableOf(model)} ${columns.length === 0 ? 'DEFAULT VALUES' : given}`,
+  return {
+    sql: `INSERT INTO ${tableOf(model)} ${columns.length === 0 ? 'DEFAULT VALUES' : given}`,
     values,
-  )
+  }
 }
 
-export function updateRow(database: Database, model: Model, key: DataRow, changes: DataRow) {
+/** The UPDATE that changes the row of a key. */
+export function updateOf(model: Model, key: DataRow, changes: DataRow): Bound {
   const { columns, expressions, values } = written(model, changes, false)
   const { where, values: keyValues } = matching(model, key)
   const set = columns.map((column, index) => `${column} = ${expressions[index]}`).join(', ')
-  database.query(`UPDATE ${tableOf(model)} SET ${set} WHERE ${where}`, [...values, ...keyValues])
+  return {
+    sql: `UPDATE ${tableOf(model)} SET ${set} WHERE ${where}`,
+    values: [...values, ...keyValues],
+  }
 }
 
-export function deleteRows(database: Database, model: Model, keys: readonly DataRow[]) {
-  for (const key of keys) {
-    const { where, values } = matching(model, key)
-    database.query(`DELETE FROM ${tableOf(model)} WHERE ${where}`, values)
-  }
+/** The DELETE that removes the row of a key. */
+export function deleteOf(model: Model, key: DataRow): Bound {
+  const { where, values } = matching(model, key)
+  return { sql: `DELETE FROM ${tableOf(model)} WHERE ${where}`, values }
+}
+
+/**
+ * Runs a write: the rows it changed itself, and the rows changed after it by the foreign keys
+ * that point at them (ON DELETE, ON UPDATE), which SQLite counts apart.
+ */
+export function write(database: Database, { sql, values }: Bound) {
+  const total = () => Number(database.query('SELECT total_changes()').rows[0]?.[0])
+  const before = total()
+  const { changes } = database.query(sql, [...values])
+  return { changes, followed: total() - before - changes }
 }

@@ -1,5 +1,5 @@
 import initSqlJs from 'sql.js'
-import type { BindParams, SqlValue, Statement } from 'sql.js'
+import type { BindParams, Database as Sqlite, SqlValue, Statement } from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url'
 
 export type Rows = { readonly columns: readonly string[]; readonly rows: readonly SqlValue[][] }
@@ -21,14 +21,11 @@ function rowsOf(statement: Statement): Rows {
   }
 }
 
-/** SQLite compiled to WebAssembly (sql.js), holding one database in this tab's memory. */
-export async function openDatabase() {
-  const sqlite = await initSqlJs({ locateFile: () => wasmUrl })
-  let db = new sqlite.Database()
-  db.run(FOREIGN_KEYS)
-
+/** How a database is asked: `current` is asked for it with every call, as it may have been replaced. */
+function connectionTo(current: () => Sqlite) {
   /** One statement with its parameters bound: the rows it returns, and the rows a write changed. */
   function query(sql: string, params: BindParams = []) {
+    const db = current()
     const statement = db.prepare(sql, params)
     const result = rowsOf(statement)
     statement.free()
@@ -43,12 +40,27 @@ export async function openDatabase() {
     run(script: string): Rows & { readonly changes: number } {
       const before = totalChanges()
       let last: Rows = { columns: [], rows: [] }
-      for (const statement of db.iterateStatements(script)) {
+      for (const statement of current().iterateStatements(script)) {
         const result = rowsOf(statement)
         if (result.columns.length > 0) last = result
       }
       return { ...last, changes: totalChanges() - before }
     },
+  }
+}
+
+/** SQLite compiled to WebAssembly (sql.js), holding one database in this tab's memory. */
+export async function openDatabase() {
+  const sqlite = await initSqlJs({ locateFile: () => wasmUrl })
+  const open = (bytes?: Uint8Array) => {
+    const opened = new sqlite.Database(bytes)
+    opened.run(FOREIGN_KEYS)
+    return opened
+  }
+  let db = open()
+
+  return {
+    ...connectionTo(() => db),
     /** A change that must not be left half done: if it throws, the database is as it was before. */
     atomic(change: () => void) {
       // Exporting reopens the database, which forgets the pragma.
@@ -58,10 +70,33 @@ export async function openDatabase() {
         change()
       } catch (cause) {
         db.close()
-        db = new sqlite.Database(before)
-        db.run(FOREIGN_KEYS)
+        db = open(before)
         throw cause
       }
+    },
+    /** Empties the database: one with no table and no row takes its place. */
+    reset() {
+      db.close()
+      db = open()
+    },
+    /**
+     * A second database, empty and apart from this one, to be closed when done with. Prisma's
+     * engine replays migrations into one to see what they make (its shadow database).
+     */
+    scratch() {
+      const other = open()
+      return { ...connectionTo(() => other), close: () => other.close() }
+    },
+    /**
+     * A second database that holds what this one holds now, apart from it, to be closed when done
+     * with: what would come of a change is tried on one.
+     */
+    copy() {
+      // Exporting reopens the database, which forgets the pragma.
+      const bytes = db.export()
+      db.run(FOREIGN_KEYS)
+      const other = open(bytes)
+      return { ...connectionTo(() => other), close: () => other.close() }
     },
   }
 }

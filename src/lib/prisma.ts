@@ -10,6 +10,7 @@ import engineUrl from '../../node_modules/@prisma/schema-engine-wasm/schema_engi
 import type { Database } from './database'
 import type { Dmmf } from './dmmf'
 import { docsOf } from './docs'
+import type { Migration } from './migrate'
 import { schemaOf } from './schema'
 import type { Schema } from './schema'
 
@@ -111,8 +112,8 @@ function columnType(value: SqlValue | undefined) {
 type Query = { readonly sql: string; readonly args: SqlValue[] }
 
 /** sql.js as a Prisma driver adapter: the calls the engine makes to read and change a database. */
-function adapterOf(database: Database) {
-  const connection = {
+function connectionOf(database: Pick<Database, 'query' | 'run'>, dispose = () => {}) {
+  return {
     provider: 'sqlite',
     adapterName: 'sql.js',
     queryRaw: async ({ sql, args }: Query) =>
@@ -127,15 +128,82 @@ function adapterOf(database: Database) {
       attempt(() => {
         // The engine asks for a lock on the file; a database in memory has no file to lock.
         if (/^\s*PRAGMA\s+(?:\w+\.)?locking_mode/iu.test(sql)) return 0
-        return database.query(sql, args).changes
+        // A migration replayed into the shadow database comes as one statement with nothing to
+        // bind, and is the whole of its migration.sql.
+        return args.length === 0 ? database.run(sql).changes : database.query(sql, args).changes
       }),
     executeScript: async (script: string) =>
       attempt(() => {
         database.run(script)
       }),
-    dispose: async () => ok(undefined),
+    dispose: async () => attempt(dispose),
   }
-  return { provider: 'sqlite', adapterName: 'sql.js', connect: async () => ok(connection) }
+}
+
+/**
+ * The database as the engine connects to it, and the way to its shadow database: an empty one
+ * the engine replays migrations into to see what they make, closed as the engine lets go of it.
+ */
+function adapterOf(database: Database) {
+  const connection = connectionOf(database)
+  return {
+    provider: 'sqlite',
+    adapterName: 'sql.js',
+    connect: async () => ok(connection),
+    connectToShadowDb: async () =>
+      attempt(() => {
+        const shadow = database.scratch()
+        return connectionOf(shadow, shadow.close)
+      }),
+  }
+}
+
+/** The migrations as the engine reads them off a disk: a directory each, and the lock beside them. */
+function directoryOf(migrations: readonly Pick<Migration, 'name' | 'sql'>[]) {
+  return {
+    baseDir: '/prisma/migrations',
+    // Without the lock the engine cannot tell which database the migrations were written for.
+    lockfile: { path: 'migration_lock.toml', content: 'provider = "sqlite"\n' },
+    shadowDbInitScript: '',
+    migrationDirectories: migrations.map(({ name, sql }) => ({
+      path: name,
+      migrationFile: { path: 'migration.sql', content: { tag: 'ok' as const, value: sql } },
+    })),
+  }
+}
+
+// Nothing of the schema is left out of a command.
+const NO_FILTER = { externalTables: [], externalEnums: [] }
+
+/**
+ * Asks one thing of a schema engine made for the asking, on the schema `text`. The engine panics
+ * on a schema written for another database, so it is only to be asked about SQLite.
+ */
+async function ask<Answer>(
+  text: string,
+  database: Database,
+  question: (instance: engine.SchemaEngine) => Promise<Answer>,
+) {
+  const instance = await engine.SchemaEngine.new(
+    { datamodels: [[FILE, text]] },
+    () => undefined,
+    adapterOf(database),
+  )
+  try {
+    return await Promise.race([
+      question(instance),
+      new Promise<never>((_, reject) => {
+        panics.reject = reject
+      }),
+    ])
+  } finally {
+    panics.reject = null
+    try {
+      instance.free()
+    } catch {
+      // An engine that panicked is still borrowed by the call that did, and cannot be freed.
+    }
+  }
 }
 
 export async function loadPrisma() {
@@ -183,40 +251,42 @@ export async function loadPrisma() {
     },
 
     /**
-     * The SQL that brings the database up to the schema, as `prisma db push` would run it, or null
-     * when the database already matches. The engine panics on a schema written for another
-     * database, so this is only to be called for SQLite.
+     * The SQL of the next migration, as `prisma migrate dev` would write it: what takes a database
+     * the migrations made to the schema. Null when they already make it.
      */
-    async migration(text: string, database: Database): Promise<string | null> {
-      const schema = [{ path: FILE, content: text }]
-      const instance = await engine.SchemaEngine.new(
-        { datamodels: files(text) },
-        () => undefined,
-        adapterOf(database),
+    async migration(text: string, migrations: readonly Migration[], database: Database) {
+      const result = await ask(text, database, (instance) =>
+        instance.diff({
+          from: { tag: 'migrations', ...directoryOf(migrations) },
+          to: { tag: 'schemaDatamodel', files: [{ path: FILE, content: text }] },
+          script: true,
+          exitCode: true,
+          filters: NO_FILTER,
+        }),
       )
-      try {
-        const result = await Promise.race([
-          instance.diff({
-            from: { tag: 'schemaDatasource', files: schema, configDir: '/' },
-            to: { tag: 'schemaDatamodel', files: schema },
-            script: true,
-            exitCode: true,
-            filters: { externalTables: [], externalEnums: [] },
-          }),
-          new Promise<never>((_, reject) => {
-            panics.reject = reject
-          }),
-        ])
-        // 2 says the two differ; 0, that there is nothing to run.
-        return result.exitCode === 2 ? result.stdout : null
-      } finally {
-        panics.reject = null
-        try {
-          instance.free()
-        } catch {
-          // An engine that panicked is still borrowed by the call that did, and cannot be freed.
-        }
-      }
+      // 2 says the two differ; 0, that there is nothing to run.
+      return result.exitCode === 2 ? result.stdout : null
+    },
+
+    /**
+     * How the database differs from what its migrations make (its drift), as Prisma sums it up;
+     * null when it does not. `prisma migrate dev` looks for this before it writes a migration.
+     */
+    async drift(text: string, migrations: readonly Migration[], database: Database) {
+      const result = await ask(text, database, (instance) =>
+        instance.diff({
+          from: { tag: 'migrations', ...directoryOf(migrations) },
+          to: {
+            tag: 'schemaDatasource',
+            files: [{ path: FILE, content: text }],
+            configDir: '/',
+          },
+          script: false,
+          exitCode: true,
+          filters: NO_FILTER,
+        }),
+      )
+      return result.exitCode === 2 ? (result.stdout ?? '').trim() : null
     },
   }
 }

@@ -1,4 +1,5 @@
 import { Button } from '@heroui/react'
+import { Link } from '@tanstack/react-router'
 import { SchemaErrorStatus, SplitPane } from 'er-studio-react'
 import type { FileDiagnostic } from 'er-studio-react'
 import type { ReactNode } from 'react'
@@ -31,11 +32,16 @@ function diagnosticsOf(text: string, problems: readonly Problem[]): FileDiagnost
 }
 
 /**
- * The schema as text beside the diagram it draws, and the way to bring the database up to it.
- * The diagram is another feature's, so the page hands it in.
+ * The schema as text beside the diagram it draws, and the way to bring the database up to it: a
+ * migration, as `prisma migrate dev` makes one. The diagram is another feature's, so the page
+ * hands it in.
  */
 export function SchemaView({ diagram }: { readonly diagram: ReactNode }) {
-  const { text, error, problems, provider, pending, blocked, edit, format, apply } = useStudio()
+  const studio = useStudio()
+  const { text, error, problems, provider, pending, carry, drift, blocked } = studio
+  const { edit, format, migrate } = studio
+  // What migrating would run: Prisma's SQL with what was decided for the rows, or that alone.
+  const sql = (carry?.sql ?? pending) || null
   return (
     <Page>
       <PageHeader title="Prisma schema">
@@ -48,14 +54,42 @@ export function SchemaView({ diagram }: { readonly diagram: ReactNode }) {
             <LuWandSparkles size={15} />
             Format
           </Button>
-          <Button variant="primary" isDisabled={pending === null} onPress={() => void apply()}>
+          <Button
+            variant="primary"
+            isDisabled={sql === null || drift !== null}
+            onPress={() => void migrate()}
+          >
             <LuDatabase size={15} />
-            Apply to database
+            Migrate
           </Button>
         </span>
       </PageHeader>
       {blocked === null ? null : <AlertBanner>{blocked}</AlertBanner>}
-      {pending === null ? null : <PendingSql sql={pending} />}
+      {drift === null ? null : (
+        <AlertBanner>
+          The database has drifted from its migrations, so it cannot be migrated.{' '}
+          <Link to="/prisma/migrate" className="font-semibold underline">
+            See what differs, and reset it
+          </Link>
+        </AlertBanner>
+      )}
+      {sql === null ? null : (
+        <PendingSql
+          sql={sql}
+          rows={(carry?.tables.length ?? 0) > 0}
+          refused={carry?.trial.refused ?? null}
+        />
+      )}
+      {/* Nothing to run yet, and still something to decide: the rows are behind, not the tables. */}
+      {sql !== null || carry === null ? null : (
+        <AlertBanner>
+          Rows hold a value that an enum of the schema no longer has. On SQLite, Prisma writes no
+          SQL for that.{' '}
+          <Link to="/prisma/migrate" className="font-semibold underline">
+            Decide what becomes of those rows
+          </Link>
+        </AlertBanner>
+      )}
       <SplitPane
         direction="row"
         storageKey="react-portfolio:studio:schema-split"

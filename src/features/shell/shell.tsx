@@ -3,7 +3,7 @@ import { useLocation } from '@tanstack/react-router'
 import { canvasVariables, resolvePalette } from 'er-chart-react'
 import { SidebarFrame, StudioShell } from 'er-studio-react'
 import type { ReactNode } from 'react'
-import { LuBook, LuFileText, LuList, LuTable, LuTerminal, LuZap } from 'react-icons/lu'
+import { LuBook, LuFileText, LuHistory, LuList, LuTable, LuTerminal, LuZap } from 'react-icons/lu'
 
 import { studioLink } from '@/components/ui/studio-link'
 import { useDocumentTheme } from '@/hooks/use-document-theme'
@@ -11,6 +11,7 @@ import { useStudio } from '@/hooks/use-studio'
 
 const PAGES = [
   { id: 'schema', label: 'Prisma schema', icon: <LuFileText />, path: '/prisma' },
+  { id: 'migrate', label: 'Migrate', icon: <LuHistory />, path: '/prisma/migrate' },
   { id: 'sql', label: 'SQL', icon: <LuTerminal />, path: '/prisma/sql' },
   { id: 'docs', label: 'Docs', icon: <LuBook />, path: '/prisma/docs' },
 ] as const
@@ -27,13 +28,14 @@ const BRAND = {
  * on er-studio-react's shell: the sidebar, with what the schema holds and how the database stands.
  */
 export function Shell({ children }: { readonly children: ReactNode }) {
-  const { schema, error, pending, blocked, theme, toggleTheme } = useStudio()
+  const { schema, error, pending, carry, drift, blocked, theme, toggleTheme } = useStudio()
   const pathname = useLocation({ select: (location) => location.pathname })
   useDocumentTheme(theme)
   const variables = Object.entries(canvasVariables(resolvePalette(theme)))
     .map(([name, value]) => `${name}: ${value};`)
     .join(' ')
-  const differs = pending !== null || blocked !== null
+  // With nothing pending, what is weighed is rows that hold what the schema no longer has.
+  const differs = pending !== null || carry !== null || drift !== null || blocked !== null
 
   return (
     <div className="h-full">
