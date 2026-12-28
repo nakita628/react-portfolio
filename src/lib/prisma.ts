@@ -14,7 +14,7 @@ import type { Migration } from './migrate'
 import { schemaOf } from './schema'
 import type { Schema } from './schema'
 
-/** Something Prisma says about a stretch of the schema text, as offsets into it. */
+/** Something said about a stretch of a text, as offsets into it: by Prisma, about the schema. */
 export type Problem = {
   readonly from: number
   readonly to: number

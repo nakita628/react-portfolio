@@ -55,3 +55,36 @@ LEFT JOIN "Post" p ON p.authorId = u.id
 GROUP BY u.id
 ORDER BY posts DESC;
 `
+
+/** The document the schema page opens on, and a value it describes. */
+export const SAMPLE_DOCUMENT = `{
+  "title": "User",
+  "type": "object",
+  "required": ["name", "email", "role"],
+  "properties": {
+    "name": { "type": "string" },
+    "email": { "type": "string", "format": "email" },
+    "age": { "type": "integer", "minimum": 0 },
+    "role": { "type": "string", "enum": ["admin", "member"] },
+    "address": { "$ref": "#/$defs/Address" }
+  },
+  "$defs": {
+    "Address": {
+      "type": "object",
+      "required": ["city"],
+      "properties": {
+        "city": { "type": "string" },
+        "zip": { "type": "string", "pattern": "^[0-9]{3}-[0-9]{4}$" }
+      }
+    }
+  }
+}
+`
+
+export const SAMPLE_VALUE = `{
+  "name": "Alice",
+  "email": "alice@example.com",
+  "role": "admin",
+  "address": { "city": "Hakodate" }
+}
+`

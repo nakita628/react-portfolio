@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from 'node:fs'
+
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
@@ -199,14 +201,55 @@ const outsideWorld = [
     'Only hooks/ and lib/ touch what is outside the function. Ask for it through a use*** from hooks/.',
 }))
 
+// Where the type declarations are of each library that schema-truth writes for, in node_modules.
+const declarations: Readonly<Record<string, string>> = {
+  zod: 'zod/{package.json,index.d.cts,v4/{classic,core}/*.d.cts}',
+  valibot: 'valibot/{package.json,dist/index.d.mts}',
+  effect: 'effect/{package.json,dist/*.d.ts}',
+  typebox: 'typebox/{package.json,build/**/*.d.mts}',
+  arktype: '{arktype,arkregex,@ark/*}/{package.json,out/**/*.d.ts}',
+  ajv: '{ajv,ajv-formats,fast-uri}/{package.json,{dist,types}/**/*.d.ts}',
+  yup: '{yup,type-fest}/{package.json,**/*.d.ts}',
+}
+
+/**
+ * `import files from 'types:zod'`: a library's type declarations, the text of each file by its path,
+ * for Monaco to infer types with. Without their comments, which are 6 MB of Effect's 7.
+ */
+const types = {
+  name: 'types',
+  resolveId: (id: string) => (id.startsWith('types:') ? `\0${id}` : undefined),
+  load(id: string) {
+    const pattern = id.startsWith('\0types:')
+      ? declarations[id.slice('\0types:'.length)]
+      : undefined
+    if (pattern === undefined) return undefined
+    const files = globSync(pattern, { cwd: 'node_modules' }).map((path) => [
+      path,
+      readFileSync(`node_modules/${path}`, 'utf8').replaceAll(/^\s*\/\*\*[^]*?\*\//gmu, ''),
+    ])
+    return `export default ${JSON.stringify(Object.fromEntries(files))}`
+  },
+}
+
 export default defineConfig({
   // Relative asset URLs: with hash routing the document path never changes,
   // so the build works under any GitHub Pages path without naming the repo.
   base: './',
-  // `@/…` is `src/…`. The alias is read from the `paths` of tsconfig.json, so it is written once.
-  resolve: { tsconfigPaths: true },
+  resolve: {
+    // `@/…` is `src/…`. The alias is read from the `paths` of tsconfig.json, so it is written once.
+    tsconfigPaths: true,
+    // Monaco has its TypeScript worker bundled from source, which takes a build a quarter more memory.
+    // The site serves the built one (see src/lib/monaco.ts), so what stands here is never started.
+    alias: { 'ts.worker.js': 'monaco-editor/editor/editor.worker.js' },
+  },
   // tanstackRouter generates src/routeTree.gen.ts from src/routes and must come before react().
-  plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
+  plugins: [
+    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    react(),
+    tailwindcss(),
+    types,
+  ],
   lint: {
     // Setting `plugins` replaces oxlint's default list, so the defaults are restated before react.
     plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'react'],

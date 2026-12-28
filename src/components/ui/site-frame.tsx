@@ -15,6 +15,9 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         <Link className="underline" to="/prisma">
           prisma
         </Link>
+        <Link className="underline" to="/schema">
+          schema
+        </Link>
       </nav>
       <main className="min-h-0 flex-1">{children}</main>
     </div>

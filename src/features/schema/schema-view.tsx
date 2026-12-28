@@ -1,4 +1,5 @@
 import { Button } from '@heroui/react'
+import { Editor } from '@monaco-editor/react'
 import { Link } from '@tanstack/react-router'
 import { SchemaErrorStatus, SplitPane } from 'er-studio-react'
 import type { FileDiagnostic } from 'er-studio-react'
@@ -9,10 +10,9 @@ import { AlertBanner } from '@/components/ui/alert-banner'
 import { Page } from '@/components/ui/page'
 import { PageHeader } from '@/components/ui/page-header'
 import { PendingSql } from '@/components/ui/pending-sql'
+import { useCodeEditor } from '@/hooks/use-code-editor'
 import { useStudio } from '@/hooks/use-studio'
 import type { Problem } from '@/lib/prisma'
-
-import { SchemaEditor } from './schema-editor'
 
 /** The problems as a language server places them, by line and character, which the error chip counts. */
 function diagnosticsOf(text: string, problems: readonly Problem[]): FileDiagnostic[] {
@@ -39,7 +39,16 @@ function diagnosticsOf(text: string, problems: readonly Problem[]): FileDiagnost
 export function SchemaView({ diagram }: { readonly diagram: ReactNode }) {
   const studio = useStudio()
   const { text, error, problems, provider, pending, carry, drift, blocked } = studio
-  const { edit, format, migrate } = studio
+  const { theme, edit, format, migrate } = studio
+  const editor = useCodeEditor({
+    path: 'schema.prisma',
+    label: 'Prisma schema',
+    language: 'prisma',
+    text,
+    theme,
+    problems,
+    onChange: edit,
+  })
   // What migrating would run: Prisma's SQL with what was decided for the rows, or that alone.
   const sql = (carry?.sql ?? pending) || null
   return (
@@ -95,7 +104,9 @@ export function SchemaView({ diagram }: { readonly diagram: ReactNode }) {
         storageKey="react-portfolio:studio:schema-split"
         defaultRatio={0.45}
         label="Resize the diagram"
-        first={<SchemaEditor value={text} problems={problems} onChange={edit} />}
+        // The diagram takes the space bar and the backspace wherever they are pressed but in an
+        // input, and it does not see Monaco as one. With `nokey` it leaves this editor's keys alone.
+        first={<Editor {...editor} className="nokey" />}
         second={diagram}
       />
     </Page>

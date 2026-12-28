@@ -1,10 +1,10 @@
 import { Toast } from '@heroui/react'
 import { useLocation } from '@tanstack/react-router'
-import { canvasVariables, resolvePalette } from 'er-chart-react'
 import { SidebarFrame, StudioShell } from 'er-studio-react'
 import type { ReactNode } from 'react'
 import { LuBook, LuFileText, LuHistory, LuList, LuTable, LuTerminal, LuZap } from 'react-icons/lu'
 
+import { Palette } from '@/components/ui/palette'
 import { studioLink } from '@/components/ui/studio-link'
 import { useDocumentTheme } from '@/hooks/use-document-theme'
 import { useStudio } from '@/hooks/use-studio'
@@ -31,15 +31,12 @@ export function Shell({ children }: { readonly children: ReactNode }) {
   const { schema, error, pending, carry, drift, blocked, theme, toggleTheme } = useStudio()
   const pathname = useLocation({ select: (location) => location.pathname })
   useDocumentTheme(theme)
-  const variables = Object.entries(canvasVariables(resolvePalette(theme)))
-    .map(([name, value]) => `${name}: ${value};`)
-    .join(' ')
   // With nothing pending, what is weighed is rows that hold what the schema no longer has.
   const differs = pending !== null || carry !== null || drift !== null || blocked !== null
 
   return (
     <div className="h-full">
-      <style>{`:root { ${variables} }`}</style>
+      <Palette theme={theme} />
       <StudioShell
         storageKey="react-portfolio:studio:sidebar"
         bar={<strong className="truncate">Hekireki Studio</strong>}
